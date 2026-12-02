@@ -556,8 +556,16 @@ adaptive_v1_monitor(struct cache_t *cp)
 }
 
 /* Adaptive V2: trial each policy, then use the best for a longer period. */
+#ifndef ADAPTIVE_V2_TRIAL
+#ifndef ADAPTIVE_V2_TRIAL
 #define ADAPTIVE_V2_TRIAL 1000
+#endif
+#endif
+#ifndef ADAPTIVE_V2_EXECUTION
+#ifndef ADAPTIVE_V2_EXECUTION
 #define ADAPTIVE_V2_EXECUTION 7000
+#endif
+#endif
 
 static void
 adaptive_v2_monitor(struct cache_t *cp)

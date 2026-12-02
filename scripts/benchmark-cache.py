@@ -41,7 +41,13 @@ if len(sys.argv) >= 3:
 
     EXECUTABLE = Path(sys.argv[2]).resolve()
 
-    POLICIES = ["a"]
+    if len(sys.argv) >= 5:
+
+        POLICIES = [sys.argv[4]]
+
+    else:
+
+        POLICIES = ["a"]
 
 if len(sys.argv) >= 4:
 
