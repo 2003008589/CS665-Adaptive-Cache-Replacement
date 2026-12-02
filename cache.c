@@ -615,7 +615,9 @@ adaptive_v2_monitor(struct cache_t *cp)
 }
 
 /* Adaptive V3: compare independent tag-only caches on the same stream. */
+#ifndef ADAPTIVE_V3_WINDOW
 #define ADAPTIVE_V3_WINDOW 1000
+#endif
 
 static void
 adaptive_v3_monitor(struct cache_t *cp, md_addr_t set, md_addr_t tag)
