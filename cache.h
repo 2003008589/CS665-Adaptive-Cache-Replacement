@@ -125,6 +125,10 @@ struct cache_blk_t
 				   is set when a miss fetch is initiated */
   byte_t *user_data;		/* pointer to user defined data, e.g.,
 				   pre-decode data or physical page address */
+  /* independent replacement histories */
+  counter_t insertion_order;
+  counter_t last_access_order;
+
   /* DATA should be pointer-aligned due to preceeding field */
   /* NOTE: this is a variable-size tail array, this must be the LAST field
      defined in this structure! */
@@ -191,6 +195,9 @@ struct cache_t
  				   latency of the access to the lower level
  				   may be more than one cycle, as specified
  				   by the miss handler */
+
+  /* sequence of cache accesses for replacement history */
+  counter_t access_sequence;
 
   /* per-cache stats */
   counter_t hits;		/* total number of hits */

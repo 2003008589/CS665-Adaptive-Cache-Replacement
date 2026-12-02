@@ -332,6 +332,9 @@ cache_create(char *name,		/* name of the cache */
   debug("%s: cp->tag_shift = %d", cp->name, cp->tag_shift);
   debug("%s: cp->tag_mask  = 0x%08x", cp->name, cp->tag_mask);
 
+  /* initialize replacement history */
+  cp->access_sequence = 0;
+
   /* initialize cache stats */
   cp->hits = 0;
   cp->misses = 0;
@@ -381,6 +384,8 @@ cache_create(char *name,		/* name of the cache */
 	  blk->status = 0;
 	  blk->tag = 0;
 	  blk->ready = 0;
+	  blk->insertion_order = 0;
+	  blk->last_access_order = 0;
 	  blk->user_data = (usize != 0
 			    ? (byte_t *)calloc(usize, sizeof(byte_t)) : NULL);
 
@@ -527,6 +532,9 @@ cache_access(struct cache_t *cp,	/* cache to access */
   if ((addr + nbytes) > ((addr & ~cp->blk_mask) + cp->bsize))
     fatal("cache: access error: access spans block, addr 0x%08x", addr);
 
+  /* record the order of this cache access */
+  cp->access_sequence++;
+
   /* permissions are checked on cache misses */
 
   /* check for a fast hit: access to same block */
@@ -623,6 +631,8 @@ cache_access(struct cache_t *cp,	/* cache to access */
   /* update block tags */
   repl->tag = tag;
   repl->status = CACHE_BLK_VALID;	/* dirty bit set on update */
+  repl->insertion_order = cp->access_sequence;
+  repl->last_access_order = cp->access_sequence;
 
   /* read data block */
   lat += cp->blk_access_fn(Read, CACHE_BADDR(cp, addr), cp->bsize,
@@ -657,6 +667,7 @@ cache_access(struct cache_t *cp,	/* cache to access */
   
   /* **HIT** */
   cp->hits++;
+  blk->last_access_order = cp->access_sequence;
 
   /* copy data out of cache block, if block exists */
   if (cp->balloc)
@@ -692,6 +703,7 @@ cache_access(struct cache_t *cp,	/* cache to access */
   
   /* **FAST HIT** */
   cp->hits++;
+  blk->last_access_order = cp->access_sequence;
 
   /* copy data out of cache block, if block exists */
   if (cp->balloc)
