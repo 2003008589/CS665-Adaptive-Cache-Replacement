@@ -8,13 +8,20 @@ set -e
 
 cd "$(dirname "$0")/.."
 
-if [ "$#" -ne 1 ]
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]
 then
-    echo "Usage: $0 <window>"
+    echo "Usage: $0 <window> [optimized]"
     exit 1
 fi
 
 window="$1"
+optimized="${2:-0}"
+
+if [[ "$optimized" != "0" && "$optimized" != "1" ]]
+then
+    echo "Optimization must be 0 or 1."
+    exit 1
+fi
 
 if ! [[ "$window" =~ ^[1-9][0-9]*$ ]]
 then
@@ -30,6 +37,7 @@ gcc $(./sysprobe -flags) \
     -O2 \
     -Wall \
     -I. \
+    -DADAPTIVE_V3_OPTIMIZED="$optimized" \
     -DADAPTIVE_V3_WINDOW="$window" \
     -ffunction-sections \
     -fdata-sections \
@@ -42,4 +50,5 @@ gcc $(./sysprobe -flags) \
     -lm
 
 echo "Window: $window"
+echo "Optimized: $optimized"
 echo "Optimization benchmark compiled successfully."

@@ -619,12 +619,89 @@ adaptive_v2_monitor(struct cache_t *cp)
 #define ADAPTIVE_V3_WINDOW 1000
 #endif
 
+#ifndef ADAPTIVE_V3_OPTIMIZED
+#define ADAPTIVE_V3_OPTIMIZED 0
+#endif
+
+#if ADAPTIVE_V3_OPTIMIZED
+
+/* Evaluate one shadow cache using a constant replacement policy. */
+static inline __attribute__((always_inline)) void
+adaptive_v3_shadow_access(struct cache_t *cp,
+                          struct adaptive_shadow_blk *blocks,
+                          md_addr_t tag,
+                          int p)
+{
+    struct adaptive_shadow_blk *victim;
+    int i;
+
+    /* Search for a matching block. */
+    for(i = 0; i < cp->assoc; i++)
+    {
+        if(blocks[i].valid && blocks[i].tag == tag)
+        {
+            blocks[i].last_access_order = cp->access_sequence;
+            return;
+        }
+    }
+
+    cp->shadow_misses[p]++;
+
+    /* Select Random victim using independent random state. */
+    if(p == 2)
+    {
+        cp->shadow_random_state ^= cp->shadow_random_state << 13;
+        cp->shadow_random_state ^= cp->shadow_random_state >> 17;
+        cp->shadow_random_state ^= cp->shadow_random_state << 5;
+
+        victim = &blocks[cp->shadow_random_state & (cp->assoc - 1)];
+    }
+
+    /* Select LRU or FIFO victim. */
+    else
+    {
+        victim = &blocks[0];
+
+        for(i = 0; i < cp->assoc; i++)
+        {
+            if(!blocks[i].valid)
+            {
+                victim = &blocks[i];
+                break;
+            }
+
+            if((p == 0 &&
+                blocks[i].last_access_order < victim->last_access_order)
+                ||
+               (p == 1 &&
+                blocks[i].insertion_order < victim->insertion_order))
+            {
+                victim = &blocks[i];
+            }
+        }
+    }
+
+    /* Update shadow block metadata. */
+    victim->tag = tag;
+    victim->valid = 1;
+    victim->insertion_order = cp->access_sequence;
+    victim->last_access_order = cp->access_sequence;
+}
+
+#endif
+
 static void
 adaptive_v3_monitor(struct cache_t *cp, md_addr_t set, md_addr_t tag)
 {
   static const enum cache_policy policies[3] = {LRU, FIFO, Random};
+#if ADAPTIVE_V3_OPTIMIZED
+  struct adaptive_shadow_blk *blocks;
+  size_t stride;
+  int p, best;
+#else
   struct adaptive_shadow_blk *blocks, *victim;
   int p, i, best;
+#endif
 
   if (cp->window_accesses == ADAPTIVE_V3_WINDOW)
     {
@@ -650,6 +727,19 @@ adaptive_v3_monitor(struct cache_t *cp, md_addr_t set, md_addr_t tag)
     }
 
   cp->window_accesses++;
+
+#if ADAPTIVE_V3_OPTIMIZED
+
+  /* Share set location and shadow cache stride calculations. */
+  stride = (size_t)cp->nsets * cp->assoc;
+  blocks = cp->shadow_blocks + (size_t)set * cp->assoc;
+
+  adaptive_v3_shadow_access(cp, blocks, tag, 0);
+  adaptive_v3_shadow_access(cp, blocks + stride, tag, 1);
+  adaptive_v3_shadow_access(cp, blocks + 2 * stride, tag, 2);
+
+#else
+
   for (p = 0; p < 3; p++)
     {
       blocks = cp->shadow_blocks + ((size_t)p * cp->nsets + set) * cp->assoc;
@@ -693,6 +783,7 @@ adaptive_v3_monitor(struct cache_t *cp, md_addr_t set, md_addr_t tag)
       victim->insertion_order = cp->access_sequence;
       victim->last_access_order = cp->access_sequence;
     }
+#endif
 }
 
 /* Select a victim using histories maintained independently of active policy. */
