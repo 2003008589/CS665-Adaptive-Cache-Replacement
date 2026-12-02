@@ -1,0 +1,13 @@
+Workload:     fixed-fifo
+Policy:       l
+Seed:         3
+Capacity:     16384 bytes
+Accesses:     100000
+Hits:         16640
+Misses:       83360
+Replacements: 82848
+Writebacks:   0
+Hit Rate:     16.6400%
+Miss Rate:    83.3600%
+Runtime:      0.001789139 seconds
+Model Cycles: 8352640
