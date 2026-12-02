@@ -1,0 +1,14 @@
+Workload:     mixed-random-lru
+Policy:       b
+Seed:         5
+Capacity:     16384 bytes
+Accesses:     100000
+Hits:         53434
+Misses:       46566
+Replacements: 46054
+Writebacks:   0
+Hit Rate:     53.4340%
+Miss Rate:    46.5660%
+Runtime:      0.002343913 seconds
+Model Cycles: 4710034
+Policy Switches: 30

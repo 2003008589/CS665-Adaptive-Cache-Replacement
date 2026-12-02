@@ -103,7 +103,8 @@ enum cache_policy {
   LRU,		/* replace least recently used block (perfect LRU) */
   Random,	/* replace a random block */
   FIFO,		/* replace the oldest block in the set */
-  AdaptiveV1	/* reactive adaptive replacement */
+  AdaptiveV1,	/* reactive adaptive replacement */
+  AdaptiveV2	/* periodic policy evaluation */
 };
 
 /* block status values */
@@ -205,6 +206,10 @@ struct cache_t
   counter_t window_accesses;
   counter_t window_misses;
   counter_t policy_switches;
+
+  /* Adaptive V2 evaluation state */
+  int evaluation_phase;
+  counter_t trial_misses[3];
 
   /* per-cache stats */
   counter_t hits;		/* total number of hits */

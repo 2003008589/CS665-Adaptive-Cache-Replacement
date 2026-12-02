@@ -416,6 +416,7 @@ cache_char2policy(char c)		/* replacement policy as a char */
   case 'r': return Random;
   case 'f': return FIFO;
   case 'a': return AdaptiveV1;
+  case 'b': return AdaptiveV2;
   default: fatal("bogus replacement policy, `%c'", c);
   }
 }
@@ -435,6 +436,7 @@ cache_config(struct cache_t *cp,	/* cache instance */
 	  : cp->policy == Random ? "Random"
 	  : cp->policy == FIFO ? "FIFO"
 	  : cp->policy == AdaptiveV1 ? "Adaptive V1"
+	  : cp->policy == AdaptiveV2 ? "Adaptive V2"
 	  : (abort(), ""));
 }
 
@@ -464,7 +466,7 @@ cache_reg_stats(struct cache_t *cp,	/* cache instance */
   sprintf(buf, "%s.writebacks", name);
   stat_reg_counter(sdb, buf, "total number of writebacks",
 		 &cp->writebacks, 0, NULL);
-  if (cp->policy == AdaptiveV1)
+  if (cp->policy == AdaptiveV1 || cp->policy == AdaptiveV2)
     {
       sprintf(buf, "%s.policy_switches", name);
       stat_reg_counter(sdb, buf, "adaptive policy switches",
@@ -522,6 +524,57 @@ adaptive_v1_monitor(struct cache_t *cp)
           case Random: cp->active_policy = LRU; break;
           default: panic("bogus active replacement policy");
           }
+          cp->policy_switches++;
+        }
+      cp->window_accesses = 0;
+      cp->window_misses = 0;
+    }
+  cp->window_accesses++;
+}
+
+/* Adaptive V2: trial each policy, then use the best for a longer period. */
+#define ADAPTIVE_V2_TRIAL 1000
+#define ADAPTIVE_V2_EXECUTION 7000
+
+static void
+adaptive_v2_monitor(struct cache_t *cp)
+{
+  static const enum cache_policy policies[3] = {LRU, FIFO, Random};
+  enum cache_policy next_policy;
+  int best, i;
+
+  if (cp->evaluation_phase < 3
+      && cp->window_accesses == ADAPTIVE_V2_TRIAL)
+    {
+      cp->trial_misses[cp->evaluation_phase] = cp->window_misses;
+      cp->evaluation_phase++;
+      if (cp->evaluation_phase < 3)
+        next_policy = policies[cp->evaluation_phase];
+      else
+        {
+          best = 0;
+          for (i = 1; i < 3; i++)
+            {
+              if (cp->trial_misses[i] < cp->trial_misses[best])
+                best = i;
+            }
+          next_policy = policies[best];
+        }
+      if (cp->active_policy != next_policy)
+        {
+          cp->active_policy = next_policy;
+          cp->policy_switches++;
+        }
+      cp->window_accesses = 0;
+      cp->window_misses = 0;
+    }
+  else if (cp->evaluation_phase == 3
+           && cp->window_accesses == ADAPTIVE_V2_EXECUTION)
+    {
+      cp->evaluation_phase = 0;
+      if (cp->active_policy != LRU)
+        {
+          cp->active_policy = LRU;
           cp->policy_switches++;
         }
       cp->window_accesses = 0;
@@ -596,6 +649,8 @@ cache_access(struct cache_t *cp,	/* cache to access */
   cp->access_sequence++;
   if (cp->policy == AdaptiveV1)
     adaptive_v1_monitor(cp);
+  else if (cp->policy == AdaptiveV2)
+    adaptive_v2_monitor(cp);
 
   /* permissions are checked on cache misses */
 
@@ -636,13 +691,14 @@ cache_access(struct cache_t *cp,	/* cache to access */
 
   /* **MISS** */
   cp->misses++;
-  if (cp->policy == AdaptiveV1)
+  if (cp->policy == AdaptiveV1 || cp->policy == AdaptiveV2)
     cp->window_misses++;
 
   /* select the appropriate block to replace, and re-link this entry to
      the appropriate place in the way list */
   switch (cp->policy) {
   case AdaptiveV1:
+  case AdaptiveV2:
     repl = adaptive_v1_victim(cp, set);
     break;
   case LRU:
