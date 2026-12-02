@@ -1,0 +1,14 @@
+Workload:     fixed-random
+Policy:       c
+Seed:         5
+Capacity:     16384 bytes
+Accesses:     100000
+Hits:         59371
+Misses:       40629
+Replacements: 40117
+Writebacks:   0
+Hit Rate:     59.3710%
+Miss Rate:    40.6290%
+Runtime:      0.005094528 seconds
+Model Cycles: 4122271
+Policy Switches: 1

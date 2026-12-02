@@ -104,7 +104,8 @@ enum cache_policy {
   Random,	/* replace a random block */
   FIFO,		/* replace the oldest block in the set */
   AdaptiveV1,	/* reactive adaptive replacement */
-  AdaptiveV2	/* periodic policy evaluation */
+  AdaptiveV2,	/* periodic policy evaluation */
+  AdaptiveV3	/* shadow cache evaluation */
 };
 
 /* block status values */
@@ -210,6 +211,11 @@ struct cache_t
   /* Adaptive V2 evaluation state */
   int evaluation_phase;
   counter_t trial_misses[3];
+
+  /* Adaptive V3 tag-only shadow cache state */
+  struct adaptive_shadow_blk *shadow_blocks;
+  counter_t shadow_misses[3];
+  word_t shadow_random_state;
 
   /* per-cache stats */
   counter_t hits;		/* total number of hits */

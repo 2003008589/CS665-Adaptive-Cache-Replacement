@@ -256,6 +256,14 @@ update_way_list(struct cache_set_t *set,	/* set contained way chain */
     panic("bogus WHERE designator");
 }
 
+/* Adaptive V3 shadow blocks store metadata only. */
+struct adaptive_shadow_blk {
+  md_addr_t tag;
+  counter_t insertion_order;
+  counter_t last_access_order;
+  int valid;
+};
+
 /* create and initialize a general cache structure */
 struct cache_t *			/* pointer to cache created */
 cache_create(char *name,		/* name of the cache */
@@ -404,6 +412,14 @@ cache_create(char *name,		/* name of the cache */
 	    cp->sets[i].way_tail = blk;
 	}
     }
+  if (policy == AdaptiveV3)
+    {
+      cp->shadow_blocks = calloc((size_t)3 * nsets * assoc,
+                                 sizeof(struct adaptive_shadow_blk));
+      if (!cp->shadow_blocks)
+        fatal("out of virtual memory for shadow caches");
+      cp->shadow_random_state = 1;
+    }
   return cp;
 }
 
@@ -417,6 +433,7 @@ cache_char2policy(char c)		/* replacement policy as a char */
   case 'f': return FIFO;
   case 'a': return AdaptiveV1;
   case 'b': return AdaptiveV2;
+  case 'c': return AdaptiveV3;
   default: fatal("bogus replacement policy, `%c'", c);
   }
 }
@@ -437,6 +454,7 @@ cache_config(struct cache_t *cp,	/* cache instance */
 	  : cp->policy == FIFO ? "FIFO"
 	  : cp->policy == AdaptiveV1 ? "Adaptive V1"
 	  : cp->policy == AdaptiveV2 ? "Adaptive V2"
+	  : cp->policy == AdaptiveV3 ? "Adaptive V3"
 	  : (abort(), ""));
 }
 
@@ -466,7 +484,8 @@ cache_reg_stats(struct cache_t *cp,	/* cache instance */
   sprintf(buf, "%s.writebacks", name);
   stat_reg_counter(sdb, buf, "total number of writebacks",
 		 &cp->writebacks, 0, NULL);
-  if (cp->policy == AdaptiveV1 || cp->policy == AdaptiveV2)
+  if (cp->policy == AdaptiveV1 || cp->policy == AdaptiveV2
+      || cp->policy == AdaptiveV3)
     {
       sprintf(buf, "%s.policy_switches", name);
       stat_reg_counter(sdb, buf, "adaptive policy switches",
@@ -583,6 +602,85 @@ adaptive_v2_monitor(struct cache_t *cp)
   cp->window_accesses++;
 }
 
+/* Adaptive V3: compare independent tag-only caches on the same stream. */
+#define ADAPTIVE_V3_WINDOW 1000
+
+static void
+adaptive_v3_monitor(struct cache_t *cp, md_addr_t set, md_addr_t tag)
+{
+  static const enum cache_policy policies[3] = {LRU, FIFO, Random};
+  struct adaptive_shadow_blk *blocks, *victim;
+  int p, i, best;
+
+  if (cp->window_accesses == ADAPTIVE_V3_WINDOW)
+    {
+      best = 0;
+      for (p = 0; p < 3; p++)
+        {
+          if (policies[p] == cp->active_policy)
+            best = p;
+        }
+      for (p = 0; p < 3; p++)
+        {
+          if (cp->shadow_misses[p] < cp->shadow_misses[best])
+            best = p;
+        }
+      if (cp->active_policy != policies[best])
+        {
+          cp->active_policy = policies[best];
+          cp->policy_switches++;
+        }
+      for (p = 0; p < 3; p++)
+        cp->shadow_misses[p] = 0;
+      cp->window_accesses = 0;
+    }
+
+  cp->window_accesses++;
+  for (p = 0; p < 3; p++)
+    {
+      blocks = cp->shadow_blocks + ((size_t)p * cp->nsets + set) * cp->assoc;
+      for (i = 0; i < cp->assoc; i++)
+        {
+          if (blocks[i].valid && blocks[i].tag == tag)
+            break;
+        }
+      if (i < cp->assoc)
+        {
+          blocks[i].last_access_order = cp->access_sequence;
+          continue;
+        }
+
+      cp->shadow_misses[p]++;
+      if (p == 2)
+        {
+          /* Independent xorshift32 stream; never consume myrand(). */
+          cp->shadow_random_state ^= cp->shadow_random_state << 13;
+          cp->shadow_random_state ^= cp->shadow_random_state >> 17;
+          cp->shadow_random_state ^= cp->shadow_random_state << 5;
+          victim = &blocks[cp->shadow_random_state & (cp->assoc - 1)];
+        }
+      else
+        {
+          victim = &blocks[0];
+          for (i = 0; i < cp->assoc; i++)
+            {
+              if (!blocks[i].valid)
+                {
+                  victim = &blocks[i];
+                  break;
+                }
+              if ((p == 0 && blocks[i].last_access_order < victim->last_access_order)
+                  || (p == 1 && blocks[i].insertion_order < victim->insertion_order))
+                victim = &blocks[i];
+            }
+        }
+      victim->tag = tag;
+      victim->valid = 1;
+      victim->insertion_order = cp->access_sequence;
+      victim->last_access_order = cp->access_sequence;
+    }
+}
+
 /* Select a victim using histories maintained independently of active policy. */
 static struct cache_blk_t *
 adaptive_v1_victim(struct cache_t *cp, md_addr_t set)
@@ -651,6 +749,8 @@ cache_access(struct cache_t *cp,	/* cache to access */
     adaptive_v1_monitor(cp);
   else if (cp->policy == AdaptiveV2)
     adaptive_v2_monitor(cp);
+  else if (cp->policy == AdaptiveV3)
+    adaptive_v3_monitor(cp, set, tag);
 
   /* permissions are checked on cache misses */
 
@@ -699,6 +799,7 @@ cache_access(struct cache_t *cp,	/* cache to access */
   switch (cp->policy) {
   case AdaptiveV1:
   case AdaptiveV2:
+  case AdaptiveV3:
     repl = adaptive_v1_victim(cp, set);
     break;
   case LRU:
@@ -908,6 +1009,13 @@ cache_flush(struct cache_t *cp,		/* cache instance to flush */
   cp->last_tagset = 0;
   cp->last_blk = NULL;
 
+  if (cp->policy == AdaptiveV3)
+    {
+      size_t j;
+      for (j = 0; j < (size_t)3 * cp->nsets * cp->assoc; j++)
+        cp->shadow_blocks[j].valid = 0;
+    }
+
   /* no way list updates required because all blocks are being invalidated */
   for (i=0; i<cp->nsets; i++)
     {
@@ -945,6 +1053,21 @@ cache_flush_addr(struct cache_t *cp,	/* cache instance to flush */
   md_addr_t set = CACHE_SET(cp, addr);
   struct cache_blk_t *blk;
   int lat = cp->hit_latency; /* min latency to probe cache */
+
+  if (cp->policy == AdaptiveV3)
+    {
+      int p, i;
+      struct adaptive_shadow_blk *blocks;
+      for (p = 0; p < 3; p++)
+        {
+          blocks = cp->shadow_blocks + ((size_t)p * cp->nsets + set) * cp->assoc;
+          for (i = 0; i < cp->assoc; i++)
+            {
+              if (blocks[i].valid && blocks[i].tag == tag)
+                blocks[i].valid = 0;
+            }
+        }
+    }
 
   if (cp->hsize)
     {
