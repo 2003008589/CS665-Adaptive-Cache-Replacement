@@ -189,7 +189,7 @@ int getdirentries(int fd, char *buf, int nbytes, long *basep);
 /*#include <sys/ioctl_compat.h>*/
 #else
 #ifndef _MSC_VER
-#include <termio.h>
+#include <termios.h>
 #endif
 #endif
 
