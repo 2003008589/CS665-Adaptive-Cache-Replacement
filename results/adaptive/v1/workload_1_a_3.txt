@@ -1,0 +1,14 @@
+Workload:     fixed-lru
+Policy:       a
+Seed:         3
+Capacity:     16384 bytes
+Accesses:     100000
+Hits:         73708
+Misses:       26292
+Replacements: 25780
+Writebacks:   0
+Hit Rate:     73.7080%
+Miss Rate:    26.2920%
+Runtime:      0.002366453 seconds
+Model Cycles: 2702908
+Policy Switches: 3

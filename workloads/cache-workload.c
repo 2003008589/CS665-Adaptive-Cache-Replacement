@@ -250,6 +250,7 @@ int main(int argc, char **argv)
     printf("Miss Rate:    %.4f%%\n", miss_rate * 100);
     printf("Runtime:      %.9f seconds\n", runtime);
     printf("Model Cycles: %lld\n", (long long)now);
+    printf("Policy Switches: %lld\n", (long long)cache->policy_switches);
 
     return 0;
 }

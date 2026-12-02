@@ -1,0 +1,14 @@
+Workload:     mixed-fifo-random
+Policy:       a
+Seed:         2
+Capacity:     16384 bytes
+Accesses:     100000
+Hits:         51280
+Misses:       48720
+Replacements: 48208
+Writebacks:   0
+Hit Rate:     51.2800%
+Miss Rate:    48.7200%
+Runtime:      0.002582810 seconds
+Model Cycles: 4923280
+Policy Switches: 46

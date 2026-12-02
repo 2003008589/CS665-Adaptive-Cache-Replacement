@@ -1,0 +1,14 @@
+Workload:     mixed-irregular
+Policy:       a
+Seed:         1
+Capacity:     16384 bytes
+Accesses:     100000
+Hits:         57249
+Misses:       42751
+Replacements: 42239
+Writebacks:   0
+Hit Rate:     57.2490%
+Miss Rate:    42.7510%
+Runtime:      0.002371584 seconds
+Model Cycles: 4332349
+Policy Switches: 23

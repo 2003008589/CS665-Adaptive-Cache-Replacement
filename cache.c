@@ -309,6 +309,7 @@ cache_create(char *name,		/* name of the cache */
   cp->usize = usize;
   cp->assoc = assoc;
   cp->policy = policy;
+  cp->active_policy = LRU;
   cp->hit_latency = hit_latency;
 
   /* miss/replacement functions */
@@ -414,6 +415,7 @@ cache_char2policy(char c)		/* replacement policy as a char */
   case 'l': return LRU;
   case 'r': return Random;
   case 'f': return FIFO;
+  case 'a': return AdaptiveV1;
   default: fatal("bogus replacement policy, `%c'", c);
   }
 }
@@ -432,6 +434,7 @@ cache_config(struct cache_t *cp,	/* cache instance */
 	  cp->policy == LRU ? "LRU"
 	  : cp->policy == Random ? "Random"
 	  : cp->policy == FIFO ? "FIFO"
+	  : cp->policy == AdaptiveV1 ? "Adaptive V1"
 	  : (abort(), ""));
 }
 
@@ -461,6 +464,12 @@ cache_reg_stats(struct cache_t *cp,	/* cache instance */
   sprintf(buf, "%s.writebacks", name);
   stat_reg_counter(sdb, buf, "total number of writebacks",
 		 &cp->writebacks, 0, NULL);
+  if (cp->policy == AdaptiveV1)
+    {
+      sprintf(buf, "%s.policy_switches", name);
+      stat_reg_counter(sdb, buf, "adaptive policy switches",
+                       &cp->policy_switches, 0, NULL);
+    }
   sprintf(buf, "%s.invalidations", name);
   stat_reg_counter(sdb, buf, "total number of invalidations",
 		 &cp->invalidations, 0, NULL);
@@ -494,6 +503,57 @@ cache_stats(struct cache_t *cp,		/* cache instance */
 	  cp->name,
 	  (double)cp->misses/sum, (double)(double)cp->replacements/sum,
 	  (double)cp->invalidations/sum);
+}
+
+/* Adaptive V1: evaluate the previous completed window before a new access. */
+#define ADAPTIVE_V1_WINDOW 1000
+#define ADAPTIVE_V1_THRESHOLD 50
+
+static void
+adaptive_v1_monitor(struct cache_t *cp)
+{
+  if (cp->window_accesses == ADAPTIVE_V1_WINDOW)
+    {
+      if (cp->window_misses * 100 > ADAPTIVE_V1_THRESHOLD * ADAPTIVE_V1_WINDOW)
+        {
+          switch (cp->active_policy) {
+          case LRU: cp->active_policy = FIFO; break;
+          case FIFO: cp->active_policy = Random; break;
+          case Random: cp->active_policy = LRU; break;
+          default: panic("bogus active replacement policy");
+          }
+          cp->policy_switches++;
+        }
+      cp->window_accesses = 0;
+      cp->window_misses = 0;
+    }
+  cp->window_accesses++;
+}
+
+/* Select a victim using histories maintained independently of active policy. */
+static struct cache_blk_t *
+adaptive_v1_victim(struct cache_t *cp, md_addr_t set)
+{
+  struct cache_blk_t *blk, *victim = NULL;
+  int i;
+
+  /* Preserve the original Random victim selection behavior. */
+  if (cp->active_policy == Random)
+    return CACHE_BINDEX(cp, cp->sets[set].blks, myrand() & (cp->assoc - 1));
+
+  for (i = 0; i < cp->assoc; i++)
+    {
+      blk = CACHE_BINDEX(cp, cp->sets[set].blks, i);
+      if (!(blk->status & CACHE_BLK_VALID))
+        return blk;
+      if (!victim
+          || (cp->active_policy == LRU
+              && blk->last_access_order < victim->last_access_order)
+          || (cp->active_policy == FIFO
+              && blk->insertion_order < victim->insertion_order))
+        victim = blk;
+    }
+  return victim;
 }
 
 /* access a cache, perform a CMD operation on cache CP at address ADDR,
@@ -534,6 +594,8 @@ cache_access(struct cache_t *cp,	/* cache to access */
 
   /* record the order of this cache access */
   cp->access_sequence++;
+  if (cp->policy == AdaptiveV1)
+    adaptive_v1_monitor(cp);
 
   /* permissions are checked on cache misses */
 
@@ -574,10 +636,15 @@ cache_access(struct cache_t *cp,	/* cache to access */
 
   /* **MISS** */
   cp->misses++;
+  if (cp->policy == AdaptiveV1)
+    cp->window_misses++;
 
   /* select the appropriate block to replace, and re-link this entry to
      the appropriate place in the way list */
   switch (cp->policy) {
+  case AdaptiveV1:
+    repl = adaptive_v1_victim(cp, set);
+    break;
   case LRU:
   case FIFO:
     repl = cp->sets[set].way_tail;

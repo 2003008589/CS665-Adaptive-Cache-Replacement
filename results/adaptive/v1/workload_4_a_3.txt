@@ -1,0 +1,14 @@
+Workload:     mixed-lru-fifo
+Policy:       a
+Seed:         3
+Capacity:     16384 bytes
+Accesses:     100000
+Hits:         50934
+Misses:       49066
+Replacements: 48554
+Writebacks:   0
+Hit Rate:     50.9340%
+Miss Rate:    49.0660%
+Runtime:      0.002749259 seconds
+Model Cycles: 4957534
+Policy Switches: 53
