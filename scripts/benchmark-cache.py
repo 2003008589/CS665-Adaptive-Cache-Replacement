@@ -29,13 +29,24 @@ SEEDS = range(1, 6)
 
 REPETITIONS = 10
 
-if len(sys.argv) == 2:
+if len(sys.argv) >= 2:
     REPETITIONS = int(sys.argv[1])
 
 if REPETITIONS < 1:
     raise ValueError("Repetitions must be positive.")
 
 OUTPUT = ROOT / "results/performance" / f"repetitions_{REPETITIONS}"
+
+if len(sys.argv) >= 3:
+
+    EXECUTABLE = Path(sys.argv[2]).resolve()
+
+    POLICIES = ["a"]
+
+if len(sys.argv) >= 4:
+
+    OUTPUT = Path(sys.argv[3]).resolve()
+
 
 OUTPUT.mkdir(parents=True, exist_ok=True)
 

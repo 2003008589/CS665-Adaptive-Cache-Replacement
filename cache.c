@@ -527,8 +527,12 @@ cache_stats(struct cache_t *cp,		/* cache instance */
 }
 
 /* Adaptive V1: evaluate the previous completed window before a new access. */
+#ifndef ADAPTIVE_V1_WINDOW
 #define ADAPTIVE_V1_WINDOW 1000
+#endif
+#ifndef ADAPTIVE_V1_THRESHOLD
 #define ADAPTIVE_V1_THRESHOLD 50
+#endif
 
 static void
 adaptive_v1_monitor(struct cache_t *cp)
